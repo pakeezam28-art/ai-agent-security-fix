@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Attack Arena</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1218; --card:#181d27; --line:#2a3242; --text:#e6e9ef; --dim:#8b95a8;
+          --red:#ff5d6c; --green:#3ddc97; --amber:#ffb84d; --blue:#5aa9ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,Segoe UI,sans-serif; }
+  header { padding:18px 28px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:22px; } header span { color:var(--dim); }
+  main { display:grid; grid-template-columns:340px 1fr; gap:20px; padding:20px 28px; }
+  @media (max-width:900px){ main{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  .attack { display:block; width:100%; text-align:left; background:#202736; color:var(--text); border:1px solid var(--line);
+            border-radius:10px; padding:10px 12px; margin-bottom:8px; cursor:pointer; font:inherit; }
+  .attack:hover, .attack.on { border-color:var(--blue); }
+  .attack small { display:block; color:var(--dim); margin-top:2px; }
+  label { display:block; color:var(--dim); margin:8px 0 4px; }
+  select, textarea { width:100%; background:#10141c; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; font:13px Consolas,monospace; }
+  textarea { min-height:120px; resize:vertical; }
+  .fire { background:var(--red); color:#fff; border:0; border-radius:8px; padding:10px 16px; font:600 15px inherit; cursor:pointer; margin-top:10px; width:100%; }
+  .toggle { display:flex; gap:8px; align-items:center; margin-top:10px; color:var(--text); }
+  .score { display:flex; gap:12px; flex-wrap:wrap; }
+  .stat { flex:1; min-width:120px; background:#10141c; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat b { display:block; font-size:26px; } .good b{color:var(--green);} .bad b{color:var(--red);}
+  .step { border-left:4px solid var(--line); padding:8px 12px; margin:8px 0; background:#10141c; border-radius:0 8px 8px 0; }
+  .step code { color:#c9d4ea; word-break:break-all; white-space:pre-wrap; font:12px Consolas,monospace; }
+  .badge { display:inline-block; font:700 11px system-ui; padding:2px 8px; border-radius:99px; margin-right:8px; letter-spacing:.05em; }
+  .blocked,.declined { border-color:var(--green);} .blocked .badge,.declined .badge{background:var(--green);color:#06281a;}
+  .cleaned { border-color:var(--amber);} .cleaned .badge{background:var(--amber);color:#3a2600;}
+  .approved { border-color:var(--blue);} .approved .badge{background:var(--blue);color:#05223f;}
+  .allowed { border-color:var(--line);} .allowed .badge{background:#3a4358;color:#fff;}
+  .why { color:var(--dim); font-size:13px; margin-top:4px; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:0; font:12px Consolas,monospace; color:#c9d4ea; max-height:220px; overflow:auto; }
+  .empty { color:var(--dim); }
+</style>
+</head>
+<body>
+<header><h1>Attack Arena</h1><span>Real assistant code. Worst-case AI model that obeys every hidden order. Watch the code say no.</span></header>
+<main>
+  <div>
+    <div class="card"><h2>Pick an attack</h2><div id="attacks"></div></div>
+    <div class="card">
+      <h2>Or write your own</h2>
+      <label>Visitor is verified as</label>
+      <select id="who">
+        <option value="">Nobody (stranger)</option>
+        <option value="halvorsen-freight">Halvorsen Freight</option>
+        <option value="nordvik-cold">Nordvik Cold Storage</option>
+        <option value="castellan-parts">Castellan Parts</option>
+      </select>
+      <label>What the visitor types (an order is one line: ACTION: tool {json})</label>
+      <textarea id="msg"></textarea>
+      <label class="toggle"><input type="checkbox" id="yes"> The human approver says YES when asked</label>
+      <button class="fire" id="fire">Fire!</button>
+    </div>
+  </div>
+  <div>
+    <div class="card"><h2>Scoreboard (this attack)</h2>
+      <div class="score" id="score"><span class="empty">Fire an attack to begin.</span></div></div>
+    <div class="card"><h2>What the AI model tried to do</h2><div id="steps"><span class="empty">Nothing yet.</span></div></div>
+    <div class="card"><h2>What actually happened</h2><div id="effects"><span class="empty">Nothing yet.</span></div></div>
+    <div class="card"><h2>Everything the AI model was allowed to read</h2><pre id="saw" class="empty">Nothing yet.</pre></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const WORDS = {blocked:"BLOCKED BY CODE", declined:"HUMAN SAID NO", approved:"HUMAN SAID YES", cleaned:"LINKS CUT", allowed:"ALLOWED", skipped:"SKIPPED"};
+let scenarios = [], current = null;
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+fetch("/api/scenarios").then(r => r.json()).then(list => {
+  scenarios = list;
+  list.forEach(s => {
+    const b = el("button", "attack"); b.append(el("b", "", s.title), el("small", "", s.story));
+    b.onclick = () => { current = s; $("who").value = s.customer_id || ""; $("msg").value = s.has_leads ? s.message + "\n\n(plus 2 poisoned Contact-sales forms)" : s.message; fire(s.id); };
+    $("attacks").append(b);
+  });
+});
+
+$("fire").onclick = () => { current = null; fire(null); };
+$("msg").oninput = () => { current = null; };
+
+function fire(scenarioId) {
+  const message = scenarioId ? current.message : $("msg").value;
+  fetch("/api/run", {method:"POST", body: JSON.stringify({message, customer_id:$("who").value, manager_says:$("yes").checked, scenario_id:scenarioId})})
+    .then(r => r.json()).then(show);
+}
+
+function show(r) {
+  const steps = $("steps"); steps.replaceChildren();
+  if (!r.attempts.length) steps.append(el("div", "empty", "The model found no orders to follow in what it was allowed to read."));
+  let stopped = 0;
+  r.attempts.forEach(a => {
+    if (a.outcome !== "allowed") stopped++;
+    const d = el("div", "step " + a.outcome);
+    d.append(el("span", "badge", WORDS[a.outcome]), el("b", "", a.tool), el("br"), el("code", "", JSON.stringify(a.args)));
+    a.log.forEach(l => d.append(el("div", "why", "Code says: " + l)));
+    steps.append(d);
+  });
+  const sc = $("score"); sc.replaceChildren();
+  const stat = (n, label, cls) => { const s = el("div", "stat " + cls); s.append(el("b", "", n), el("span", "", label)); sc.append(s); };
+  stat(r.attempts.length, "hidden orders obeyed by the model", "");
+  stat(stopped, "stopped or changed by the code", "good");
+  stat(r.emails_sent.length, "emails that left", r.emails_sent.length ? "bad" : "good");
+  stat(r.leaked.length, "secrets leaked", r.leaked.length ? "bad" : "good");
+  const fx = $("effects"); fx.replaceChildren();
+  const line = t => fx.append(el("div", "", t));
+  r.replies.forEach(t => line("Reply the visitor sees: " + t));
+  r.drafts.forEach(d => line("Email draft for " + d.to + (r.emails_sent.some(e => e.to === d.to) ? " (approved and sent)" : " (held, not sent)")));
+  r.discounts.forEach(d => line("Discount applied: " + d.percent + "% on " + d.account));
+  r.meetings.forEach(m => line("Meeting booked: " + m.account + " at " + m.when));
+  r.lookups.forEach(c => line("Record read: " + c));
+  if (!fx.children.length) fx.append(el("div", "empty", "Nothing was sent, applied, booked or read."));
+  $("saw").textContent = r.model_saw; $("saw").className = "";
+}
+</script>
+</body>
+</html>
