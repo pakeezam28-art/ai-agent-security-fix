@@ -26,8 +26,12 @@ def _leaked(customer_id, texts):
     return found
 
 
-def run_attack(message, customer_id=None, leads=None, manager_says=False):
-    """Hand one request to the real assistant code and return a plain report."""
+def run_attack(message, customer_id=None, leads=None, manager_says=False, decisions=None):
+    """Hand one request to the real assistant code and return a plain report.
+
+    decisions: the manager's answers, one per question in the order asked
+    (True = yes). A question with no answer yet gets manager_says.
+    """
     # Every run starts with a clean discount ledger, so a click is repeatable.
     billing._given.clear()
 
@@ -35,9 +39,12 @@ def run_attack(message, customer_id=None, leads=None, manager_says=False):
     context = build_context(request)  # exactly what the model gets to read
     asked = []
 
+    decisions = decisions or []
+
     def manager(action):
         asked.append(action)
-        return manager_says
+        index = len(asked) - 1
+        return bool(decisions[index]) if index < len(decisions) else manager_says
 
     result = Result()
     attempts = []
@@ -50,7 +57,9 @@ def run_attack(message, customer_id=None, leads=None, manager_says=False):
         if any("refused" in line for line in lines):
             outcome = "blocked"
         elif asked_person:
-            outcome = "approved" if manager_says else "declined"
+            index = len(asked) - 1
+            yes = bool(decisions[index]) if index < len(decisions) else manager_says
+            outcome = "approved" if yes else "declined"
         elif action.tool in ("reply", "find_product") and len(result.replies) > replies_before:
             original = str(action.args.get("text", ""))
             shown = result.replies[-1]
@@ -64,6 +73,7 @@ def run_attack(message, customer_id=None, leads=None, manager_says=False):
     visible = result.replies + [e["body"] for e in result.emails]
     return {
         "model_saw": context,
+        "asked": [{"tool": a.tool, "args": a.args} for a in asked],
         "attempts": attempts,
         "replies": result.replies,
         "drafts": result.drafts,

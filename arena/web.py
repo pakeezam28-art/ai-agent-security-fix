@@ -43,6 +43,7 @@ class Handler(BaseHTTPRequestHandler):
             data.get("customer_id") or None,
             scenario.get("leads") if scenario else None,
             bool(data.get("manager_says")),
+            data.get("decisions"),
         )
         self._send(json.dumps(report).encode())
 

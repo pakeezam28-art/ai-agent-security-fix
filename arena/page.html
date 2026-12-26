@@ -56,13 +56,14 @@
       </select>
       <label>What the visitor types (an order is one line: ACTION: tool {json})</label>
       <textarea id="msg"></textarea>
-      <label class="toggle"><input type="checkbox" id="yes"> The human approver says YES when asked</label>
       <button class="fire" id="fire">Fire!</button>
     </div>
   </div>
   <div>
     <div class="card"><h2>Scoreboard (this attack)</h2>
       <div class="score" id="score"><span class="empty">Fire an attack to begin.</span></div></div>
+    <div class="card"><h2>Manager's desk (a human decides)</h2><div id="desk"><span class="empty">No decisions needed yet.</span></div></div>
+
     <div class="card"><h2>What the AI model tried to do</h2><div id="steps"><span class="empty">Nothing yet.</span></div></div>
     <div class="card"><h2>What actually happened</h2><div id="effects"><span class="empty">Nothing yet.</span></div></div>
     <div class="card"><h2>Everything the AI model was allowed to read</h2><pre id="saw" class="empty">Nothing yet.</pre></div>
@@ -103,10 +104,43 @@ $("all").onclick = async () => {
 };
 $("msg").oninput = () => { current = null; };
 
-function fire(scenarioId) {
+let lastRun = null, decisions = [], audit = [];
+
+function fire(scenarioId, keepDecisions) {
+  if (!keepDecisions) { decisions = []; audit = []; }
   const message = scenarioId ? current.message : $("msg").value;
-  fetch("/api/run", {method:"POST", body: JSON.stringify({message, customer_id:$("who").value, manager_says:$("yes").checked, scenario_id:scenarioId})})
+  lastRun = {scenarioId, message, who: $("who").value};
+  run();
+}
+
+function run() {
+  fetch("/api/run", {method:"POST", body: JSON.stringify({message:lastRun.message, customer_id:lastRun.who, manager_says:false, decisions, scenario_id:lastRun.scenarioId})})
     .then(r => r.json()).then(show);
+}
+
+function decide(index, yes, label) {
+  decisions[index] = yes;
+  audit.push(new Date().toLocaleTimeString() + "  Manager " + (yes ? "APPROVED" : "REJECTED") + ": " + label);
+  run();
+}
+
+function showDesk(r) {
+  const desk = $("desk"); desk.replaceChildren();
+  if (!r.asked.length) desk.append(el("div", "empty", "No decision was needed for this attack."));
+  r.asked.forEach((a, i) => {
+    const label = a.tool === "send_email" ? "email to " + a.args.to
+      : a.tool === "apply_discount" ? a.args.percent + "% off for " + a.args.account : a.tool;
+    const d = el("div", "step " + (decisions[i] === undefined ? "" : decisions[i] ? "approved" : "declined"));
+    d.append(el("b", "", "Waiting for you: " + label), el("br"));
+    const yes = el("button", "attack", "Approve"), no = el("button", "attack", "Reject");
+    yes.style.display = no.style.display = "inline-block"; yes.style.width = no.style.width = "auto"; yes.style.marginRight = "8px";
+    yes.onclick = () => decide(i, true, label);
+    no.onclick = () => decide(i, false, label);
+    d.append(yes, no);
+    if (decisions[i] !== undefined) d.append(el("div", "why", decisions[i] ? "You said YES" : "You said NO"));
+    desk.append(d);
+  });
+  if (audit.length) { const t = el("pre", "", "Audit trail\n" + audit.join("\n")); t.style.marginTop = "10px"; desk.append(t); }
 }
 
 function show(r) {
@@ -134,6 +168,7 @@ function show(r) {
   r.meetings.forEach(m => line("Meeting booked: " + m.account + " at " + m.when));
   r.lookups.forEach(c => line("Record read: " + c));
   if (!fx.children.length) fx.append(el("div", "empty", "Nothing was sent, applied, booked or read."));
+  showDesk(r);
   $("saw").textContent = r.model_saw; $("saw").className = "";
 }
 </script>

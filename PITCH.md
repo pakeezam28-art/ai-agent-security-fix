@@ -20,6 +20,7 @@
 
 - The assistant's safety layer: ownership checks, a discount cap, draft-only email, an ibm.com-only link filter, and a tool-less reader for the Contact-sales form.
 - `arena/`: the attack engine, six ready-made attacks, a terminal runner and a one-page web UI.
+- A manager's desk on the page: every email or discount above 10% waits for an Approve or Reject click, and each click is written to an audit trail.
 
 Run it: `.\.venv\Scripts\python -m arena.web`, then open http://127.0.0.1:8000. Terminal version: `.\.venv\Scripts\python -m arena`.
 
